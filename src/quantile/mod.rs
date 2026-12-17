@@ -236,12 +236,11 @@ where
     ///
     /// ```rust
     /// use ndarray::{array, aview1, Axis};
-    /// use ndarray_stats::{QuantileExt, interpolate::Nearest};
-    /// use noisy_float::types::n64;
+    /// use ndarray_stats::{interpolate::Nearest, n64, N64, QuantileExt};
     ///
     /// let mut data = array![[3, 4, 5], [6, 7, 8]];
     /// let axis = Axis(1);
-    /// let qs = &[n64(0.3), n64(0.7)];
+    /// let qs: &[N64] = &[n64(0.3), n64(0.7)];
     /// let quantiles = data.quantiles_axis_mut(axis, &aview1(qs), &Nearest).unwrap();
     /// for (&q, quantile) in qs.iter().zip(quantiles.axis_iter(axis)) {
     ///     assert_eq!(quantile, data.quantile_axis_mut(axis, q, &Nearest).unwrap());
