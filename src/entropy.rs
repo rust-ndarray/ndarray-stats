@@ -218,7 +218,7 @@ mod tests {
     use crate::errors::{EmptyInput, MultiInputError};
     use approx::assert_abs_diff_eq;
     use ndarray::{array, Array1};
-    use noisy_float::types::n64;
+    use noisy_float::{FloatChecker, NoisyFloat};
     use std::f64;
 
     #[test]
@@ -304,19 +304,35 @@ mod tests {
         Ok(())
     }
 
+    // The default N64 checker only asserts in debug builds. Exercise the
+    // documented behavior for types that reject NaN in every profile.
+    struct RejectNan;
+
+    impl FloatChecker<f64> for RejectNan {
+        fn check(value: f64) -> bool {
+            !value.is_nan()
+        }
+
+        fn assert(value: f64) {
+            assert!(Self::check(value), "unexpected NaN");
+        }
+    }
+
+    type Checked = NoisyFloat<f64, RejectNan>;
+
     #[test]
-    #[should_panic]
+    #[should_panic(expected = "unexpected NaN")]
     fn test_cross_entropy_with_noisy_negative_qs() {
-        let p = array![n64(1.)];
-        let q = array![n64(-1.)];
+        let p = array![Checked::new(1.)];
+        let q = array![Checked::new(-1.)];
         let _ = p.cross_entropy(&q);
     }
 
     #[test]
-    #[should_panic]
+    #[should_panic(expected = "unexpected NaN")]
     fn test_kl_with_noisy_negative_qs() {
-        let p = array![n64(1.)];
-        let q = array![n64(-1.)];
+        let p = array![Checked::new(1.)];
+        let q = array![Checked::new(-1.)];
         let _ = p.kl_divergence(&q);
     }
 
