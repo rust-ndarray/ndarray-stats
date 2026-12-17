@@ -38,6 +38,9 @@ pub use crate::quantile::{interpolate, Quantile1dExt, QuantileExt};
 pub use crate::sort::Sort1dExt;
 pub use crate::summary_statistics::SummaryStatisticsExt;
 
+/// Quantile probability type and constructor used by [QuantileExt] and [Quantile1dExt].
+pub use noisy_float::types::{n64, N64};
+
 #[cfg(test)]
 #[macro_use]
 extern crate approx;
