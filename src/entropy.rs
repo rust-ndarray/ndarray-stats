@@ -41,6 +41,33 @@ where
     where
         A: Float;
 
+    /// Computes the [Rényi entropy](https://en.wikipedia.org/wiki/R%C3%A9nyi_entropy)
+    /// of a probability distribution in nats.
+    ///
+    /// For positive finite orders other than one, the result is
+    /// `ln(sum(pᵢ.powf(alpha))) / (1 - alpha)`. Order zero gives the log
+    /// of the number of nonzero probabilities, order one gives
+    /// [Shannon entropy](Self::entropy), and positive infinity gives
+    /// the negative log of the largest probability.
+    ///
+    /// The input must be nonnegative and sum to one. It is not normalized.
+    /// Returns `Err(EmptyInput)` for an empty array.
+    ///
+    /// # Panics
+    /// Panics if the order is negative or NaN.
+    ///
+    /// ```
+    /// use ndarray::array;
+    /// use ndarray_stats::EntropyExt;
+    ///
+    /// let p = array![0.25_f64, 0.75];
+    /// let h = p.renyi_entropy(2.).unwrap();
+    /// assert!((h + 0.625_f64.ln()).abs() < 1e-12);
+    /// ```
+    fn renyi_entropy(&self, alpha: A) -> Result<A, EmptyInput>
+    where
+        A: Float;
+
     /// Computes the [Kullback-Leibler divergence] *Dₖₗ(p,q)* between two arrays,
     /// where `self`=*p*.
     ///
@@ -145,6 +172,41 @@ where
         }
     }
 
+    fn renyi_entropy(&self, alpha: A) -> Result<A, EmptyInput>
+    where
+        A: Float,
+    {
+        if self.is_empty() {
+            return Err(EmptyInput);
+        }
+        assert!(alpha >= A::zero(), "order must be nonnegative");
+        if alpha == A::one() {
+            return self.entropy();
+        }
+
+        let nonzero = self.iter().copied().filter(|&p| !p.is_zero());
+        if alpha.is_zero() {
+            return Ok(A::from(nonzero.count()).unwrap().ln());
+        }
+
+        let delta = alpha - A::one();
+        if delta.abs() < A::from(0.5).unwrap() {
+            // Near one, compute the change from sum(p) = 1 directly so that
+            // rounding the power sum to one doesn't erase the entropy.
+            let change = nonzero.fold(A::zero(), |s, p| s + p * (delta * p.ln()).exp_m1());
+            return Ok(-change.ln_1p() / delta);
+        }
+
+        // Factor out the largest probability before taking powers. Otherwise
+        // all terms can underflow for large orders.
+        let max = self.iter().copied().fold(A::zero(), A::max);
+        if alpha.is_infinite() {
+            return Ok(-max.ln());
+        }
+        let sum = nonzero.fold(A::zero(), |s, p| s + (p / max).powf(alpha));
+        Ok(-(alpha / delta) * max.ln() - sum.ln() / delta)
+    }
+
     fn kl_divergence(&self, q: &ArrayRef<A, D>) -> Result<A, MultiInputError>
     where
         A: Float,
@@ -220,6 +282,46 @@ mod tests {
     use ndarray::{array, Array1};
     use noisy_float::types::n64;
     use std::f64;
+
+    #[test]
+    fn renyi_entropy_special_orders() {
+        let p = array![0.0_f64, 0.25, 0.75];
+        assert_eq!(p.renyi_entropy(0.).unwrap(), 2.0_f64.ln());
+        assert_eq!(p.renyi_entropy(1.), p.entropy());
+        assert_abs_diff_eq!(
+            p.renyi_entropy(2.).unwrap(),
+            -0.625_f64.ln(),
+            epsilon = 1e-14
+        );
+        assert_eq!(p.renyi_entropy(f64::INFINITY).unwrap(), -0.75_f64.ln());
+        assert_eq!(Array1::<f64>::zeros(0).renyi_entropy(2.), Err(EmptyInput));
+    }
+
+    #[test]
+    fn renyi_entropy_near_one_and_large_orders() {
+        let p = array![0.1_f64, 0.9];
+        for alpha in [1. - f64::EPSILON, 1. + f64::EPSILON] {
+            assert_abs_diff_eq!(
+                p.renyi_entropy(alpha).unwrap(),
+                p.entropy().unwrap(),
+                epsilon = 1e-14
+            );
+        }
+        let uniform = array![[0.25_f32, 0.25], [0.25, 0.25]];
+        for alpha in [0.25, 0.9, 1.25, 10000.] {
+            assert_abs_diff_eq!(
+                uniform.renyi_entropy(alpha).unwrap(),
+                4.0_f32.ln(),
+                epsilon = 1e-6
+            );
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "order must be nonnegative")]
+    fn renyi_entropy_rejects_negative_order() {
+        let _ = array![1.0_f64].renyi_entropy(-1.);
+    }
 
     #[test]
     fn test_entropy_with_nan_values() {
