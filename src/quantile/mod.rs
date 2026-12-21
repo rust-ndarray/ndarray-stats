@@ -92,6 +92,34 @@ where
         A: MaybeNan,
         A::NotNan: Ord;
 
+    /// Returns the minimum of each lane along `axis`, removing that axis.
+    ///
+    /// Returns `MinMaxError::EmptyInput` if the axis has length zero, or
+    /// `MinMaxError::UndefinedOrder` if a comparison is undefined.
+    /// Panics if the axis is out of bounds.
+    fn min_axis(&self, axis: Axis) -> Result<Array<A, D::Smaller>, MinMaxError>
+    where
+        D: RemoveAxis,
+        A: PartialOrd + Clone;
+
+    /// Returns the minimum of each lane along `axis`, skipping NaNs.
+    /// Empty lanes and lanes containing only NaNs yield NaN.
+    /// Panics if the axis is out of bounds.
+    ///
+    /// ```
+    /// use ndarray::{array, Axis};
+    /// use ndarray_stats::QuantileExt;
+    ///
+    /// let a = array![[3., f64::NAN], [1., 2.]];
+    /// assert_eq!(a.min_axis_skipnan(Axis(0)), array![1., 2.]);
+    /// assert_eq!(a.max_axis_skipnan(Axis(1)), array![3., 2.]);
+    /// ```
+    fn min_axis_skipnan(&self, axis: Axis) -> Array<A, D::Smaller>
+    where
+        D: RemoveAxis,
+        A: MaybeNan + Clone,
+        A::NotNan: Ord;
+
     /// Finds the index of the maximum value of the array.
     ///
     /// Returns `Err(MinMaxError::UndefinedOrder)` if any of the pairwise
@@ -169,6 +197,25 @@ where
     fn max_skipnan(&self) -> &A
     where
         A: MaybeNan,
+        A::NotNan: Ord;
+
+    /// Returns the maximum of each lane along `axis`, removing that axis.
+    ///
+    /// Returns `MinMaxError::EmptyInput` if the axis has length zero, or
+    /// `MinMaxError::UndefinedOrder` if a comparison is undefined.
+    /// Panics if the axis is out of bounds.
+    fn max_axis(&self, axis: Axis) -> Result<Array<A, D::Smaller>, MinMaxError>
+    where
+        D: RemoveAxis,
+        A: PartialOrd + Clone;
+
+    /// Returns the maximum of each lane along `axis`, skipping NaNs.
+    /// Empty lanes and lanes containing only NaNs yield NaN.
+    /// Panics if the axis is out of bounds.
+    fn max_axis_skipnan(&self, axis: Axis) -> Array<A, D::Smaller>
+    where
+        D: RemoveAxis,
+        A: MaybeNan + Clone,
         A::NotNan: Ord;
 
     /// Return the qth quantile of the data along the specified axis.
@@ -276,6 +323,28 @@ where
     private_decl! {}
 }
 
+fn extrema_axis<A, D, F>(
+    data: &ArrayRef<A, D>,
+    axis: Axis,
+    reduce: F,
+) -> Result<Array<A, D::Smaller>, MinMaxError>
+where
+    D: RemoveAxis,
+    F: FnMut(ArrayView1<'_, A>) -> Result<A, MinMaxError>,
+{
+    if data.len_of(axis) == 0 {
+        return Err(MinMaxError::EmptyInput);
+    }
+    let shape = data.raw_dim().remove_axis(axis);
+    let values = data
+        .lanes(axis)
+        .into_iter()
+        .map(reduce)
+        .collect::<Result<Vec<_>, _>>()?;
+    // There is exactly one value per lane in logical order.
+    Ok(Array::from_shape_vec(shape, values).unwrap())
+}
+
 impl<A, D> QuantileExt<A, D> for ArrayRef<A, D>
 where
     D: Dimension,
@@ -347,6 +416,23 @@ where
         }))
     }
 
+    fn min_axis(&self, axis: Axis) -> Result<Array<A, D::Smaller>, MinMaxError>
+    where
+        D: RemoveAxis,
+        A: PartialOrd + Clone,
+    {
+        extrema_axis(self, axis, |lane| lane.min().cloned())
+    }
+
+    fn min_axis_skipnan(&self, axis: Axis) -> Array<A, D::Smaller>
+    where
+        D: RemoveAxis,
+        A: MaybeNan + Clone,
+        A::NotNan: Ord,
+    {
+        self.map_axis(axis, |lane| lane.min_skipnan().clone())
+    }
+
     fn argmax(&self) -> Result<D::Pattern, MinMaxError>
     where
         A: PartialOrd,
@@ -412,6 +498,23 @@ where
                 None => elem,
             })
         }))
+    }
+
+    fn max_axis(&self, axis: Axis) -> Result<Array<A, D::Smaller>, MinMaxError>
+    where
+        D: RemoveAxis,
+        A: PartialOrd + Clone,
+    {
+        extrema_axis(self, axis, |lane| lane.max().cloned())
+    }
+
+    fn max_axis_skipnan(&self, axis: Axis) -> Array<A, D::Smaller>
+    where
+        D: RemoveAxis,
+        A: MaybeNan + Clone,
+        A::NotNan: Ord,
+    {
+        self.map_axis(axis, |lane| lane.max_skipnan().clone())
     }
 
     fn quantiles_axis_mut<I>(
