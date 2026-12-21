@@ -10,6 +10,43 @@ use noisy_float::types::{n64, N64};
 use quickcheck_macros::quickcheck;
 
 #[test]
+fn extrema_axis_strided_view() {
+    let data = array![[[1, 6, 0], [4, 2, 7]], [[9, 2, 8], [3, 5, 1]]];
+    let view = data.view().permuted_axes([2, 0, 1]);
+    assert_eq!(
+        view.min_axis(Axis(1)).unwrap(),
+        array![[1, 3], [2, 2], [0, 1]]
+    );
+    assert_eq!(
+        view.max_axis(Axis(1)).unwrap(),
+        array![[9, 4], [6, 5], [8, 7]]
+    );
+    assert_eq!(array![2, 1].max_axis(Axis(0)).unwrap().into_scalar(), 2);
+}
+
+#[test]
+fn extrema_axis_missing_values() {
+    let data = array![[f64::NAN, 3.], [f64::NAN, 1.]];
+    assert_eq!(data.min_axis(Axis(0)), Err(MinMaxError::UndefinedOrder));
+    assert_eq!(data.max_axis(Axis(1)), Err(MinMaxError::UndefinedOrder));
+    let minima = data.min_axis_skipnan(Axis(0));
+    assert!(minima[0].is_nan());
+    assert_eq!(minima[1], 1.);
+    let options = array![[None, Some(2)], [None, Some(3)]];
+    assert_eq!(options.max_axis_skipnan(Axis(0)), array![None, Some(3)]);
+}
+
+#[test]
+fn extrema_axis_empty_lanes() {
+    let data = Array2::<f32>::zeros((2, 0));
+    assert_eq!(data.max_axis(Axis(1)), Err(MinMaxError::EmptyInput));
+    assert_eq!(data.min_axis(Axis(0)).unwrap().len(), 0);
+    let maxima = data.max_axis_skipnan(Axis(1));
+    assert_eq!(maxima.len(), 2);
+    assert!(maxima.iter().all(|x| x.is_nan()));
+}
+
+#[test]
 fn test_argmin() {
     let a = array![[1, 5, 3], [2, 0, 6]];
     assert_eq!(a.argmin(), Ok((1, 1)));
