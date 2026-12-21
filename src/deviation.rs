@@ -345,10 +345,15 @@ where
         A: AddAssign + Clone + Signed + ToPrimitive,
     {
         let maxv_f = maxv.to_f64().expect("failed cast from type A to f64");
-        let msd = self.mean_sq_err(&other)?;
-        let psnr = 10. * f64::log10(maxv_f * maxv_f / msd);
-
-        Ok(psnr)
+        let msd = self.mean_sq_err(other)?;
+        let peak_sq = maxv_f * maxv_f;
+        let ratio = peak_sq / msd;
+        if peak_sq.is_normal() && ratio.is_normal() {
+            Ok(10.0 * ratio.log10())
+        } else {
+            // The logarithm can be finite even if the square or ratio is not.
+            Ok(20.0 * maxv_f.abs().log10() - 10.0 * msd.log10())
+        }
     }
 
     private_impl! {}

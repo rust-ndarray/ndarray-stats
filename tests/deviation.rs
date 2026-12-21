@@ -138,6 +138,21 @@ fn test_peak_signal_to_noise_ratio() -> Result<(), MultiInputError> {
 }
 
 #[test]
+fn test_psnr_extreme_finite_peaks() -> Result<(), MultiInputError> {
+    let a = array![0.0_f64];
+    let b = array![1.0_f64];
+    for (peak, expected) in [(1e200, 4000.0), (1e-200, -4000.0), (-1e200, 4000.0)] {
+        assert_abs_diff_eq!(a.peak_signal_to_noise_ratio(&b, peak)?, expected);
+    }
+    // The quotient can overflow even when the squared peak and MSE both fit.
+    let small = array![1e-100];
+    assert_abs_diff_eq!(a.peak_signal_to_noise_ratio(&small, 1e100)?, 4000.0);
+    assert_eq!(a.peak_signal_to_noise_ratio(&b, 0.0)?, f64::NEG_INFINITY);
+    assert!(a.peak_signal_to_noise_ratio(&a, 0.0)?.is_nan());
+    Ok(())
+}
+
+#[test]
 fn test_deviations_with_n_by_m_ints() -> Result<(), MultiInputError> {
     let a = array![[0, 1], [4, 2]];
     let b = array![[1, 1], [2, 4]];
