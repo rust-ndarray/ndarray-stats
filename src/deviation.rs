@@ -1,5 +1,5 @@
 use ndarray::{ArrayRef, Dimension, Zip};
-use num_traits::{Signed, ToPrimitive};
+use num_traits::{Float, Signed, ToPrimitive};
 use std::convert::Into;
 use std::ops::AddAssign;
 
@@ -32,6 +32,25 @@ where
     fn count_neq(&self, other: &ArrayRef<A, D>) -> Result<usize, MultiInputError>
     where
         A: PartialEq;
+
+    /// Computes the cosine similarity of two arrays, treating each as a vector.
+    ///
+    /// The result is the dot product divided by the product of the L2 norms.
+    /// It ranges from -1 to 1. A zero norm or a non-finite input yields NaN.
+    /// Returns `MultiInputError::EmptyInput` for an empty receiver and
+    /// `MultiInputError::ShapeMismatch` if the shapes differ.
+    ///
+    /// ```
+    /// use ndarray::array;
+    /// use ndarray_stats::DeviationExt;
+    ///
+    /// let a = array![1.0, 2.0];
+    /// let b = array![-2.0, 1.0];
+    /// assert_eq!(a.cosine_similarity(&b).unwrap(), 0.0);
+    /// ```
+    fn cosine_similarity(&self, other: &ArrayRef<A, D>) -> Result<A, MultiInputError>
+    where
+        A: Float;
 
     /// Computes the [squared L2 distance] between `self` and `other`.
     ///
@@ -233,6 +252,34 @@ where
         A: PartialEq,
     {
         self.count_eq(other).map(|n_eq| self.len() - n_eq)
+    }
+
+    fn cosine_similarity(&self, other: &ArrayRef<A, D>) -> Result<A, MultiInputError>
+    where
+        A: Float,
+    {
+        return_err_if_empty!(self);
+        return_err_unless_same_shape!(self, other);
+
+        // The scales cancel in the quotient. Divide before multiplying so
+        // even vectors of very large or subnormal entries can be compared.
+        let scale = |a: &ArrayRef<A, D>| a.fold(A::zero(), |m, x| m.max(x.abs()));
+        let sx = scale(self);
+        let sy = scale(other);
+        if sx.is_zero() || sy.is_zero() {
+            return Ok(A::nan());
+        }
+
+        let sums = (A::zero(), A::zero(), A::zero());
+        let (dot, xx, yy) = Zip::from(self)
+            .and(other)
+            .fold(sums, |(dot, xx, yy), &x, &y| {
+                let x = x / sx;
+                let y = y / sy;
+                (dot + x * y, xx + x * x, yy + y * y)
+            });
+        let similarity = dot / (xx * yy).sqrt();
+        Ok(num_traits::clamp(similarity, -A::one(), A::one()))
     }
 
     fn sq_l2_dist(&self, other: &ArrayRef<A, D>) -> Result<A, MultiInputError>

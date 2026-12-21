@@ -39,6 +39,42 @@ fn test_count_neq() -> Result<(), MultiInputError> {
 }
 
 #[test]
+fn cosine_similarity_strided() -> Result<(), MultiInputError> {
+    let a = array![[1.0_f64, 2.0], [3.0, 4.0]];
+    assert_abs_diff_eq!(a.cosine_similarity(&a.t())?, 29.0 / 30.0);
+    assert_eq!(a.cosine_similarity(&(-&a))?, -1.0);
+    Ok(())
+}
+
+#[test]
+fn cosine_similarity_extreme_scales() -> Result<(), MultiInputError> {
+    let tiny = f32::from_bits(1);
+    let a = array![tiny, -tiny];
+    let b = array![f32::MAX, -f32::MAX];
+    assert_eq!(a.cosine_similarity(&b)?, 1.0);
+    assert_eq!(b.cosine_similarity(&array![tiny, tiny])?, 0.0);
+    Ok(())
+}
+
+#[test]
+fn cosine_similarity_undefined() -> Result<(), MultiInputError> {
+    let a = array![1.0_f64];
+    for x in [0.0, f64::NAN, f64::INFINITY] {
+        assert!(a.cosine_similarity(&array![x])?.is_nan());
+    }
+    let empty = Array1::zeros(0);
+    assert_eq!(
+        empty.cosine_similarity(&a),
+        Err(MultiInputError::EmptyInput)
+    );
+    assert!(matches!(
+        a.cosine_similarity(&empty),
+        Err(MultiInputError::ShapeMismatch(_))
+    ));
+    Ok(())
+}
+
+#[test]
 fn test_sq_l2_dist() -> Result<(), MultiInputError> {
     let a = array![0., 1., 4., 2.];
     let b = array![1., 1., 2., 4.];
