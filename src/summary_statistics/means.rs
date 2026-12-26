@@ -258,10 +258,17 @@ where
     let mut mean = zero;
     let mut s = zero;
     for (&x, &w) in arr.iter().zip(weights.iter()) {
+        // Avoid 0/0 for leading zero weights, but still propagate non-finite data.
+        if w.is_zero() && x.is_finite() {
+            continue;
+        }
         weight_sum += w;
         let x_minus_mean = x - mean;
         mean += (w / weight_sum) * x_minus_mean;
         s += w * x_minus_mean * (x - mean);
+    }
+    if weight_sum.is_zero() {
+        return Ok(A::nan());
     }
     Ok(s / (weight_sum - ddof))
 }

@@ -30,6 +30,7 @@ fn test_with_nan_values() {
     assert!(a.harmonic_mean().unwrap().is_nan());
     assert!(a.geometric_mean().unwrap().is_nan());
     assert!(a.weighted_var(&weights, 0.0).unwrap().is_nan());
+    assert!(a.weighted_var(&array![0., 1.], 0.).unwrap().is_nan());
     assert!(a.weighted_std(&weights, 0.0).unwrap().is_nan());
     assert!(a
         .weighted_var_axis(Axis(0), &weights, 0.0)
@@ -265,6 +266,28 @@ fn mean_axis_eq_if_uniform_weights() {
         )
     }
     quickcheck(prop as fn(Vec<f64>) -> TestResult);
+}
+
+#[test]
+fn weighted_var_with_leading_zero_weights() {
+    let a = array![100., 200., 1., 3.];
+    let weights = array![0., 0., 1., 1.];
+    assert_eq!(a.weighted_var(&weights, 0.).unwrap(), 1.);
+    assert_eq!(a.weighted_var(&weights, 1.).unwrap(), 2.);
+
+    let rows = array![[100., 200., 1., 3.], [0., 1., 2., 6.]];
+    assert_eq!(
+        rows.weighted_std_axis(Axis(1), &weights, 0.).unwrap(),
+        array![1., 2.]
+    );
+}
+
+#[test]
+fn weighted_var_with_zero_total_weight_is_undefined() {
+    let a = array![1.0_f64, 3.0];
+    let weights = array![0., 0.];
+    assert!(a.weighted_var(&weights, 0.).unwrap().is_nan());
+    assert!(a.weighted_var(&weights, 1.).unwrap().is_nan());
 }
 
 #[test]
