@@ -137,15 +137,16 @@ impl<A: 'static> CorrelationExt<A> for ArrayRef2<A> {
         } else {
             n_observations - ddof
         };
-        let mean = self.mean_axis(observation_axis);
-        match mean {
-            Some(mean) => {
-                let denoised = self - mean.insert_axis(observation_axis);
-                let covariance = denoised.dot(&denoised.t());
-                Ok(covariance.mapv_into(|x| x / dof))
-            }
-            None => Err(EmptyInput),
+        // Compute deviations relative to a nearby origin. The mean of the
+        // original observations may round to a whole observation step.
+        let first = self.columns().into_iter().next().ok_or(EmptyInput)?;
+        let mut centered = &self.view() - &first.insert_axis(observation_axis);
+        for mut row in centered.rows_mut() {
+            let mean = row.mean().unwrap();
+            row.mapv_inplace(|x| x - mean);
         }
+        let covariance = centered.dot(&centered.t());
+        Ok(covariance.mapv_into(|x| x / dof))
     }
 
     fn pearson_correlation(&self) -> Result<Array2<A>, EmptyInput>
@@ -154,15 +155,9 @@ impl<A: 'static> CorrelationExt<A> for ArrayRef2<A> {
     {
         match self.dim() {
             (n, m) if n > 0 && m > 0 => {
-                let observation_axis = Axis(1);
-                // The ddof value doesn't matter, as long as we use the same one
-                // for computing covariance and standard deviation
-                // We choose 0 as it is the smallest number admitted by std_axis
-                let ddof = A::zero();
-                let cov = self.cov(ddof).unwrap();
-                let std = self
-                    .std_axis(observation_axis, ddof)
-                    .insert_axis(observation_axis);
+                let cov = self.cov(A::zero())?;
+                // Use the same centered observations for both numerator and denominator.
+                let std = cov.diag().mapv(A::sqrt).insert_axis(Axis(1));
                 let std_matrix = std.dot(&std.t());
                 // element-wise division
                 Ok(cov / std_matrix)
@@ -245,6 +240,15 @@ mod cov_tests {
     }
 
     #[test]
+    fn covariance_with_large_offset() {
+        let a = array![
+            [5_000_000_f32, 5_000_000.5, 5_000_001., 5_000_001.5],
+            [0., 1., 2., 3.],
+        ];
+        assert_eq!(a.cov(0.).unwrap(), array![[0.3125, 0.625], [0.625, 1.25]]);
+    }
+
+    #[test]
     fn test_covariance_for_random_array() {
         let a = array![
             [0.72009497, 0.12568055, 0.55705966, 0.5959984, 0.69471457],
@@ -316,6 +320,28 @@ mod pearson_correlation_tests {
             .iter()
             .map(|x| x.is_nan())
             .fold(true, |acc, flag| acc & flag)
+    }
+
+    #[test]
+    fn pearson_with_large_offset() {
+        let a = array![
+            [5_000_000_f32, 5_000_000.5, 5_000_001., 5_000_001.5],
+            [10_000_004., 10_000_003., 10_000_002., 10_000_001.],
+        ];
+        assert_abs_diff_eq!(
+            a.pearson_correlation().unwrap(),
+            array![[1., -1.], [-1., 1.]],
+            epsilon = f32::EPSILON
+        );
+    }
+
+    #[test]
+    fn pearson_with_constant_decimal_row() {
+        let a = ndarray::arr2(&[[0.1_f64; 6], [1., 2., 3., 4., 5., 6.]]);
+        let corr = a.pearson_correlation().unwrap();
+        assert!(corr.row(0).iter().all(|r| r.is_nan()));
+        assert!(corr.column(0).iter().all(|r| r.is_nan()));
+        assert_abs_diff_eq!(corr[[1, 1]], 1., epsilon = f64::EPSILON);
     }
 
     #[test]
