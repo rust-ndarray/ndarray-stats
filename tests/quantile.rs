@@ -10,6 +10,16 @@ use noisy_float::types::{n64, N64};
 use quickcheck_macros::quickcheck;
 
 #[test]
+fn extrema_indices_are_relative_to_the_strided_view() {
+    let a = array![[0, 4, 99, 9], [0, 2, 99, 6], [0, 8, 99, 5]];
+    // Reverse the rows and keep only columns 1 and 3, excluding 0 and 99.
+    let view = a.slice(s![..;-1, 1..;2]);
+
+    assert_eq!(view.argmin(), Ok((1, 0)));
+    assert_eq!(view.argmax(), Ok((2, 1)));
+}
+
+#[test]
 fn test_argmin() {
     let a = array![[1, 5, 3], [2, 0, 6]];
     assert_eq!(a.argmin(), Ok((1, 1)));
